@@ -1,4 +1,5 @@
 import { Toaster } from "@/components/ui/toaster";
+import { BrandMark } from "@/components/BrandMark";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -19,9 +20,7 @@ const AppContent = () => {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-primary flex items-center justify-center premium-glow animate-pulse">
-            <span className="text-primary-foreground font-black text-lg">◆</span>
-          </div>
+          <BrandMark className="w-12 h-12 animate-pulse" />
           <div className="w-6 h-6 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
         </div>
       </div>

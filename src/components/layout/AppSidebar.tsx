@@ -4,6 +4,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { useAuth } from "@/hooks/useAuth";
 import NotificationCenter from "@/components/notifications/NotificationCenter";
 import { useState, useEffect } from "react";
+import { BrandMark } from "@/components/BrandMark";
 import {
   LayoutDashboard, Users, Clock, FileText, Target, DollarSign,
   FolderOpen, BarChart3, Megaphone, Settings, PanelTop, LogOut,
@@ -54,9 +55,7 @@ const AppSidebar = ({ activeNav, onNavChange, onSignOut }: AppSidebarProps) => {
     >
       {/* Logo */}
       <div className="flex items-center gap-3 px-4 py-4 flex-shrink-0">
-        <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center premium-glow flex-shrink-0">
-          <span className="text-primary-foreground font-black text-sm">◆</span>
-        </div>
+        <BrandMark />
         {!collapsed && <span className="text-foreground font-bold text-lg tracking-tight">Flux</span>}
       </div>
 

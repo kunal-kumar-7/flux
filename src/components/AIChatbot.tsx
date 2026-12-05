@@ -3,22 +3,23 @@ import { motion, AnimatePresence } from "framer-motion";
 import { MessageCircle, X, Send, Maximize2, Minimize2, Bot, User, Loader2, Sparkles, Paperclip, ChevronDown } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import Papa from "papaparse";
+import { supabase } from "@/integrations/supabase/client";
 
 type Msg = { role: "user" | "assistant"; content: string };
 
 const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/ai-chat`;
 
 const models = [
-  { id: "google/gemini-3-flash-preview", label: "Gemini Flash" },
-  { id: "google/gemini-2.5-pro", label: "Gemini Pro" },
-  { id: "openai/gpt-5-mini", label: "GPT-5 Mini" },
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
 ];
 
 const AIChatbot = () => {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([
-    { role: "assistant", content: "Hi! I'm **Flux AI** 🤖 — your intelligent HR assistant. I can answer questions about employees, attendance, projects, and even make changes to the database. You can also upload CSV/Excel files for me to analyze. How can I help?" },
+    { role: "assistant", content: "Hi! I'm **Flux AI**, your HR assistant, powered by Claude. Ask me about employees, leave or projects, or tell me what to change, like *\"approve Priya's pending leave\"* or *\"post an announcement about Friday's offsite\"*. You can also upload a CSV or Excel file for me to analyse." },
   ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -42,9 +43,11 @@ const AIChatbot = () => {
 
     let assistantSoFar = "";
     try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error("Sign in with an account to use Flux AI. Guest mode can browse but can't talk to the assistant.");
       const resp = await fetch(CHAT_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY}` },
+        headers: { "Content-Type": "application/json", apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({ messages: allMsgs.map(m => ({ role: m.role, content: m.content })), model: selectedModel }),
       });
 
@@ -130,7 +133,7 @@ const AIChatbot = () => {
   };
 
   const chatSize = expanded ? "fixed inset-4 z-[100] rounded-3xl" : "fixed bottom-24 right-4 lg:bottom-6 lg:right-6 w-[380px] h-[520px] z-[100] rounded-3xl";
-  const currentModelLabel = models.find(m => m.id === selectedModel)?.label || "Gemini Flash";
+  const currentModelLabel = models.find(m => m.id === selectedModel)?.label || "Claude";
 
   return (
     <>

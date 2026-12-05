@@ -1,4 +1,6 @@
-project_id = "zdxgpncbrzeqqffkrsms"
+project_id = "uavmfcqwveuuioqoitue"
 
+# The function verifies the caller itself (auth.getUser) and runs every
+# query as that user, so the gateway's legacy-secret JWT check is off.
 [functions.ai-chat]
 verify_jwt = false

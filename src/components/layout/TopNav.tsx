@@ -1,4 +1,5 @@
 import { Search, SlidersHorizontal, X, LogOut, Settings, PanelLeft } from "lucide-react";
+import { BrandMark } from "@/components/BrandMark";
 import NotificationCenter from "@/components/notifications/NotificationCenter";
 import { motion, AnimatePresence } from "framer-motion";
 import { NavItem, navItems } from "@/data/mockData";
@@ -44,9 +45,7 @@ const TopNav = ({ activeNav, onNavChange, onSignOut }: TopNavProps) => {
     <header className="relative z-50">
       <div className="flex items-center justify-between px-4 md:px-6 py-3 lg:py-4 border-b border-border/30" style={{ background: "hsl(228 14% 14% / 0.8)", backdropFilter: "blur(24px)" }}>
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-xl bg-primary flex items-center justify-center premium-glow">
-            <span className="text-primary-foreground font-black text-xs">◆</span>
-          </div>
+          <BrandMark className="w-8 h-8" />
           <span className="text-foreground font-bold text-base tracking-tight hidden sm:block">Flux</span>
         </div>
 

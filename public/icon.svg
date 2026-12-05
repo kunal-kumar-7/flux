@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Flux">
+  <defs>
+    <linearGradient id="fx-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2A2E3B"/>
+      <stop offset="1" stop-color="#101218"/>
+    </linearGradient>
+    <linearGradient id="fx-gold" x1="16" y1="12" x2="50" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFE38F"/>
+      <stop offset="0.5" stop-color="#FFBF1F"/>
+      <stop offset="1" stop-color="#F08C00"/>
+    </linearGradient>
+    <radialGradient id="fx-glow" cx="33" cy="30" r="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFBF1F" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#FFBF1F" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path d="M32 2C52 2 62 12 62 32S52 62 32 62 2 52 2 32 12 2 32 2Z" fill="url(#fx-bg)"/>
+  <path d="M32 2C52 2 62 12 62 32S52 62 32 62 2 52 2 32 12 2 32 2Z" fill="url(#fx-glow)"/>
+  <!-- outer field line: the flux the F sits in -->
+  <path d="M14 47V27C14 15.5 21 9.5 32.5 9.5H49" fill="none" stroke="url(#fx-gold)" stroke-opacity="0.38" stroke-width="2" stroke-linecap="round"/>
+  <!-- the F: stem and top arm as one sweeping line -->
+  <path d="M21.5 48V27.5C21.5 20 26 16 33.5 16H47" fill="none" stroke="url(#fx-gold)" stroke-width="6.5" stroke-linecap="round"/>
+  <!-- middle arm flowing toward the person -->
+  <path d="M21.5 33.5C26.5 31 31 30.3 36.5 30.6" fill="none" stroke="url(#fx-gold)" stroke-width="6.5" stroke-linecap="round"/>
+  <circle cx="44" cy="30.8" r="4.3" fill="url(#fx-gold)"/>
+</svg>

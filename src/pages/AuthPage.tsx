@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/integrations/supabase/client";
 import { Eye, EyeOff, LogIn, UserPlus, ArrowRight, Sparkles } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { BrandMark } from "@/components/BrandMark";
 
 interface AuthPageProps {
   onAuth: () => void;
@@ -73,12 +74,10 @@ const AuthPage = ({ onAuth, onGuestEntry }: AuthPageProps) => {
             animate={{ y: 0 }}
             className="inline-flex items-center gap-3 mb-4"
           >
-            <div className="w-14 h-14 rounded-2xl bg-primary flex items-center justify-center premium-glow">
-              <span className="text-primary-foreground font-black text-xl">◆</span>
-            </div>
+            <BrandMark className="w-14 h-14 drop-shadow-[0_8px_24px_rgba(255,191,31,0.25)]" />
             <span className="text-foreground font-bold text-4xl tracking-tight">Flux</span>
           </motion.div>
-          <p className="text-muted-foreground text-sm">Enterprise HR Management Platform</p>
+          <p className="text-muted-foreground text-sm">People operations, with an AI assistant built on Claude</p>
         </div>
 
         <div className="apple-glass p-8">
@@ -177,7 +176,7 @@ const AuthPage = ({ onAuth, onGuestEntry }: AuthPageProps) => {
           </motion.button>
 
           <p className="text-muted-foreground text-[10px] text-center mt-4 opacity-60">
-            By continuing, you agree to our Terms of Service and Privacy Policy.
+            The first account created becomes the workspace admin. Guest mode uses sample data.
           </p>
         </div>
       </motion.div>
