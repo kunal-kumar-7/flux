@@ -1,13 +1,13 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { employees as mockEmployees, Employee } from "@/data/mockData";
+import { onDataChanged } from "@/lib/dataEvents";
 
 export function useEmployees() {
   const [employees, setEmployees] = useState<Employee[]>(mockEmployees);
   const [loading, setLoading] = useState(true);
 
   const fetchEmployees = useCallback(async () => {
-    setLoading(true);
     const { data, error } = await supabase.from("employees").select("*").order("first_name");
     if (!error && data && data.length > 0) {
       setEmployees(data.map((e: any) => ({
@@ -47,6 +47,7 @@ export function useEmployees() {
   }, []);
 
   useEffect(() => { fetchEmployees(); }, [fetchEmployees]);
+  useEffect(() => onDataChanged(["employees"], fetchEmployees), [fetchEmployees]);
 
   const importCSV = useCallback(async (csvData: any[]) => {
     const rows = csvData.map((row: any) => ({

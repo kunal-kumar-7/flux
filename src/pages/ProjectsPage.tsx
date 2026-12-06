@@ -4,6 +4,7 @@ import { Plus, MoreHorizontal, Users, Calendar, CheckCircle2, Clock, AlertCircle
 import { useToast } from "@/hooks/use-toast";
 import ModalPortal from "@/components/ui/modal-portal";
 import { supabase } from "@/integrations/supabase/client";
+import { onDataChanged } from "@/lib/dataEvents";
 import { usePermissions } from "@/hooks/usePermissions";
 
 type ProjectStatus = "In Progress" | "Completed" | "Planning" | "On Hold";
@@ -50,6 +51,7 @@ const ProjectsPage = () => {
   }, []);
 
   useEffect(() => { fetchProjects(); }, [fetchProjects]);
+  useEffect(() => onDataChanged(["projects"], fetchProjects), [fetchProjects]);
 
   // Realtime
   useEffect(() => {

@@ -4,6 +4,7 @@ import { Users, UserCheck, Calendar, Clock, TrendingUp, Briefcase, ChevronRight,
 import { useEmployees } from "@/hooks/useEmployees";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
+import { onDataChanged } from "@/lib/dataEvents";
 import { NavItem } from "@/data/mockData";
 
 interface DashboardPageProps {
@@ -53,6 +54,9 @@ function useDashboardData(enabled: boolean) {
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementRow[]>([]);
 
+  const [version, setVersion] = useState(0);
+  useEffect(() => onDataChanged(["leave_requests", "projects", "announcements"], () => setVersion(v => v + 1)), []);
+
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
@@ -68,7 +72,7 @@ function useDashboardData(enabled: boolean) {
       if (!a.error && a.data) setAnnouncements(a.data as AnnouncementRow[]);
     })();
     return () => { cancelled = true; };
-  }, [enabled]);
+  }, [enabled, version]);
 
   return { leaves, projects, announcements };
 }

@@ -5,7 +5,7 @@
 <h1 align="center">Flux</h1>
 
 <p align="center">
-  An HR platform for small teams, with an AI assistant built on Claude that can read and act on your people data.
+  An HR platform for small teams, with an AI assistant that can read and act on your people data in real time.
   <br /><br />
   <a href="https://flux-hr.vercel.app"><b>Live demo</b></a> ·
   <a href="#run-it-locally">Run locally</a> ·
@@ -42,16 +42,16 @@ Installable as a PWA, with a sidebar or top-navigation layout.
 
 ## Flux AI
 
-A chat panel on every page, powered by **Claude** (Opus 5.5 by default; Sonnet 5.5 and Haiku 5.5 selectable).
+A chat panel on every page. It works with whichever AI key you configure — **Google Gemini, Anthropic Claude, OpenAI, Groq or OpenRouter** — detects the provider from the key, picks a good model automatically and falls back to another model if one hits its rate limit.
 
-- **Grounded in live data.** Claude calls tools to search employees, list leave requests and read projects before answering, instead of guessing.
-- **Takes actions.** It can add or update employees, approve or reject leave, post announcements and create projects, then confirms what changed.
+- **Grounded in live data.** The model calls tools to search employees, list leave requests and read projects before answering, instead of guessing.
+- **Takes actions, live.** "Add Priya Shah to Engineering at $6,000/month", "raise Henry's salary to 5,000", "approve all pending leave": it adds, updates or removes employees, files and decides leave, posts announcements and creates or updates projects. Each step shows in the chat as it runs, and the employee list, dashboard, projects and announcements refresh the moment it changes something.
 - **Can't exceed your permissions.** The `ai-chat` edge function verifies the caller's session and runs every query *as that user*, so Postgres row-level security applies to the assistant exactly as it does to the UI. An employee can't use it to give themselves a raise. No service-role key is involved.
 - **Reads files.** Upload a CSV or Excel sheet and ask for totals, outliers or a summary.
 - **Streams.** Replies appear token by token.
 
 ```
-Browser ──(user JWT)──▶ Edge Function ai-chat ──▶ Claude Messages API (tools)
+Browser ──(user JWT)──▶ Edge Function ai-chat ──▶ Gemini / Claude / OpenAI-compatible API (tools)
                               │
                               └──▶ Supabase as the signed-in user (RLS enforced)
 ```
@@ -84,7 +84,8 @@ Browser ──(user JWT)──▶ Edge Function ai-chat ──▶ Claude Message
 ### Turn on Flux AI
 
 1. Deploy the function: `supabase functions deploy ai-chat` (or paste `supabase/functions/ai-chat/index.ts` into **Edge Functions → Deploy a new function**).
-2. Add your Anthropic API key from [platform.claude.com](https://platform.claude.com) as a secret named `ANTHROPIC_API_KEY` in **Edge Functions → Secrets**.
+2. In **Edge Functions → Secrets**, add one AI key: `GEMINI_API_KEY` (from [Google AI Studio](https://aistudio.google.com/apikey), free tier works), or `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`. Optional: `AI_MODEL` to pin a model.
+3. Check it: open `https://<project>.supabase.co/functions/v1/ai-chat` in a browser. It reports the provider and model; add `?deep` to make a one-word test call.
 
 ## Deploy
 
@@ -97,7 +98,7 @@ src/pages/            one page per module
 src/components/       layout, dashboard widgets, AIChatbot, BrandMark, shadcn/ui
 src/integrations/     Supabase client and generated types
 supabase/migrations/  schema, policies, triggers, seed data
-supabase/functions/   ai-chat (Claude + tools)
+supabase/functions/   ai-chat (multi-provider AI + tools)
 api/keepalive.js      Vercel function that pings the database
 ```
 

@@ -5,6 +5,7 @@ import { useToast } from "@/hooks/use-toast";
 import ModalPortal from "@/components/ui/modal-portal";
 import { supabase } from "@/integrations/supabase/client";
 import { usePermissions } from "@/hooks/usePermissions";
+import { onDataChanged } from "@/lib/dataEvents";
 
 interface Announcement {
   id: string; title: string; content: string; author: string; authorInitials: string;
@@ -37,13 +38,32 @@ const AnnouncementsPage = () => {
   const { toast } = useToast();
   const { canCreateAnnouncement } = usePermissions();
 
-  // Realtime subscription
+  // Load real announcements; the sample posts only show while the table is empty.
+  const loadAnnouncements = useCallback(async () => {
+    const { data, error } = await supabase.from("announcements").select("*").order("pinned", { ascending: false }).order("created_at", { ascending: false });
+    if (error || !data || data.length === 0) return;
+    setAnnouncements(prev => data.map(a => {
+      const existing = prev.find(p => p.id === a.id);
+      return {
+        id: a.id, title: a.title, content: a.content, author: a.author,
+        authorInitials: a.author_initials || a.author.split(/\s+/).map((w: string) => w[0]).join("").slice(0, 2).toUpperCase(),
+        date: new Date(a.published_at || a.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+        pinned: !!a.pinned, likes: a.likes ?? 0, comments: a.comments ?? 0, views: a.views ?? 0,
+        category: a.category || "Company", liked: existing?.liked ?? false, commentsList: existing?.commentsList ?? [],
+      };
+    }));
+  }, []);
+
+  useEffect(() => { loadAnnouncements(); }, [loadAnnouncements]);
+  useEffect(() => onDataChanged(["announcements"], loadAnnouncements), [loadAnnouncements]);
+
+  // Realtime: pick up posts made by other people
   useEffect(() => {
     const channel = supabase.channel('announcements-realtime').on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => {
-      // Refetch on changes from other users
+      loadAnnouncements();
     }).subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, []);
+  }, [loadAnnouncements]);
 
   const filtered = filter === "All" ? announcements : announcements.filter(a => a.category === filter);
   const pinned = filtered.filter(a => a.pinned);
