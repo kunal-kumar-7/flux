@@ -28,7 +28,7 @@ type ProviderKind = "gemini" | "anthropic" | "openai";
 interface Provider { kind: ProviderKind; name: string; key: string; baseUrl: string; model?: string }
 
 const MAX_TOOL_ROUNDS = 6;
-const REQUEST_TIMEOUT_MS = 60_000; // per model call, so a stuck provider can't hang the chat
+let REQUEST_TIMEOUT_MS = 60_000; // per model call, so a stuck provider can't hang the chat
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -187,6 +187,8 @@ function geminiSession(p: Provider, system: string, history: ChatTurn[], tools: 
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
           contents,
+          // Gemini 3 thinks deeply by default, which is slow under load; chat needs quick turns.
+          ...(/^gemini-3/.test(model) ? { generationConfig: { thinkingConfig: { thinkingLevel: env("AI_THINKING") ?? "low" } } } : {}),
           ...(declarations.length ? { tools: [{ functionDeclarations: declarations }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
         }),
       });
@@ -310,7 +312,9 @@ function friendlyError(e: unknown, appName: string): string {
 export async function healthCheck(params: URLSearchParams) {
   if (params.get("stream") === "0") geminiStreamOverride = false;
   if (params.get("stream") === "1") geminiStreamOverride = true;
-  try { return await runHealthCheck(params); } finally { geminiStreamOverride = null; }
+  const saved = REQUEST_TIMEOUT_MS;
+  if (params.get("timeout")) REQUEST_TIMEOUT_MS = Math.min(Number(params.get("timeout")) || saved, 140_000);
+  try { return await runHealthCheck(params); } finally { geminiStreamOverride = null; REQUEST_TIMEOUT_MS = saved; }
 }
 
 async function runHealthCheck(params: URLSearchParams) {
