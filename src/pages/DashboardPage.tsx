@@ -1,53 +1,160 @@
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { Users, UserCheck, Calendar, Clock, TrendingUp, ArrowUpRight, ArrowDownRight, Briefcase, Target, ChevronRight, AlertCircle, CheckCircle2, Zap, Award, BarChart3 } from "lucide-react";
+import { Users, UserCheck, Calendar, Clock, TrendingUp, Briefcase, ChevronRight, AlertCircle, CheckCircle2, Zap, Award, BarChart3, Cake, Megaphone, FolderKanban, PartyPopper } from "lucide-react";
 import { useEmployees } from "@/hooks/useEmployees";
+import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
 import { NavItem } from "@/data/mockData";
 
 interface DashboardPageProps {
   onNavigate?: (nav: NavItem) => void;
 }
 
+interface LeaveRow { id: string; employee_id: string; leave_type: string; status: string; start_date: string; end_date: string; created_at: string; updated_at: string }
+interface ProjectRow { id: string; name: string; status: string | null; deadline: string | null; tasks_total: number | null; tasks_completed: number | null; created_at: string }
+interface AnnouncementRow { id: string; title: string; author: string; created_at: string }
+
+const DAY = 86_400_000;
+
+function parseDate(value?: string | null): Date | null {
+  if (!value) return null;
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function relativeTime(iso: string): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.round(diff / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+/** Next occurrence (today or later) of a yearly date such as a birthday. */
+function nextYearly(d: Date, today: Date): Date {
+  const next = new Date(today.getFullYear(), d.getMonth(), d.getDate());
+  if (next < today) next.setFullYear(today.getFullYear() + 1);
+  return next;
+}
+
+function greeting(): string {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function useDashboardData(enabled: boolean) {
+  const [leaves, setLeaves] = useState<LeaveRow[]>([]);
+  const [projects, setProjects] = useState<ProjectRow[]>([]);
+  const [announcements, setAnnouncements] = useState<AnnouncementRow[]>([]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    (async () => {
+      const [l, p, a] = await Promise.all([
+        supabase.from("leave_requests").select("id,employee_id,leave_type,status,start_date,end_date,created_at,updated_at").order("updated_at", { ascending: false }).limit(200),
+        supabase.from("projects").select("id,name,status,deadline,tasks_total,tasks_completed,created_at").order("created_at", { ascending: false }).limit(200),
+        supabase.from("announcements").select("id,title,author,created_at").order("created_at", { ascending: false }).limit(20),
+      ]);
+      if (cancelled) return;
+      if (!l.error && l.data) setLeaves(l.data as LeaveRow[]);
+      if (!p.error && p.data) setProjects(p.data as ProjectRow[]);
+      if (!a.error && a.data) setAnnouncements(a.data as AnnouncementRow[]);
+    })();
+    return () => { cancelled = true; };
+  }, [enabled]);
+
+  return { leaves, projects, announcements };
+}
+
 const DashboardPage = ({ onNavigate }: DashboardPageProps) => {
   const { employees } = useEmployees();
+  const { user, isGuest } = useAuth();
+  const { leaves, projects, announcements } = useDashboardData(!isGuest);
+
+  const today = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; }, []);
+  const nameById = useMemo(() => new Map(employees.map(e => [e.id, `${e.firstName} ${e.lastName}`])), [employees]);
+
+  const total = employees.length;
   const activeCount = employees.filter(e => e.status === "active").length;
   const onLeaveCount = employees.filter(e => e.status === "on-leave").length;
-  const avgHours = employees.length > 0 ? (employees.reduce((a, b) => a + b.avgWorkTime, 0) / employees.length).toFixed(1) : "0";
-  const avgPerformance = employees.length > 0 ? Math.round(employees.reduce((a, b) => a + b.performanceScore, 0) / employees.length) : 0;
+  const avg = (pick: (e: typeof employees[number]) => number) => total ? employees.reduce((s, e) => s + pick(e), 0) / total : 0;
+  const avgHours = avg(e => e.avgWorkTime).toFixed(1);
+  const avgPerformance = Math.round(avg(e => e.performanceScore));
+  const avgLearning = Math.round(avg(e => e.learningProgress));
   const totalSalary = employees.reduce((a, b) => a + b.salary, 0);
+  const newHires = employees.filter(e => { const j = parseDate(e.joinDate); return j && today.getTime() - j.getTime() <= 30 * DAY && j <= today; }).length;
+
+  const pendingLeaves = leaves.filter(l => l.status === "pending");
+  const decided = leaves.filter(l => l.status === "approved" || l.status === "rejected");
+  const approvalRate = decided.length ? Math.round((decided.filter(l => l.status === "approved").length / decided.length) * 100) : null;
+  const tasksTotal = projects.reduce((s, p) => s + (p.tasks_total ?? 0), 0);
+  const tasksDone = projects.reduce((s, p) => s + (p.tasks_completed ?? 0), 0);
+  const taskCompletion = tasksTotal ? Math.round((tasksDone / tasksTotal) * 100) : null;
+  const dueSoon = projects.filter(p => {
+    const d = parseDate(p.deadline);
+    return d && p.status !== "Completed" && d >= today && d.getTime() - today.getTime() <= 14 * DAY;
+  });
+
+  const firstName = isGuest
+    ? "there"
+    : (user?.user_metadata?.full_name as string | undefined)?.split(" ")[0] || user?.email?.split("@")[0] || "there";
 
   const stats = [
-    { label: "Total Employees", value: String(employees.length), change: "+12", trend: "up" as const, icon: Users, color: "text-primary" },
-    { label: "Active Today", value: String(activeCount), change: "+8", trend: "up" as const, icon: UserCheck, color: "text-chart-green" },
-    { label: "On Leave", value: String(onLeaveCount), change: "-3", trend: "down" as const, icon: Calendar, color: "text-chart-orange" },
-    { label: "Avg. Hours", value: `${avgHours}h`, change: "+0.2", trend: "up" as const, icon: Clock, color: "text-chart-blue" },
-    { label: "Performance", value: `${avgPerformance}%`, change: "+4", trend: "up" as const, icon: TrendingUp, color: "text-primary" },
-    { label: "Monthly Payroll", value: `$${(totalSalary / 1000).toFixed(0)}k`, change: "+2%", trend: "up" as const, icon: Briefcase, color: "text-chart-lime" },
+    { label: "Total Employees", value: String(total), note: newHires ? `+${newHires} in 30 days` : "", icon: Users, color: "text-primary" },
+    { label: "Active", value: String(activeCount), note: total ? `${Math.round((activeCount / total) * 100)}% of team` : "", icon: UserCheck, color: "text-chart-green" },
+    { label: "On Leave", value: String(onLeaveCount), note: pendingLeaves.length ? `${pendingLeaves.length} pending` : "", icon: Calendar, color: "text-chart-orange" },
+    { label: "Avg. Hours / Day", value: `${avgHours}h`, note: "", icon: Clock, color: "text-chart-blue" },
+    { label: "Avg. Performance", value: `${avgPerformance}`, note: "out of 100", icon: TrendingUp, color: "text-primary" },
+    { label: "Monthly Payroll", value: `$${(totalSalary / 1000).toFixed(1)}k`, note: total ? `$${Math.round(totalSalary / total).toLocaleString()} avg` : "", icon: Briefcase, color: "text-chart-lime" },
   ];
 
-  const recentActivity = [
-    { name: "Ava Collins", action: "approved leave request", time: "2 min ago", type: "success" },
-    { name: "Ethan Brooks", action: "submitted timesheet", time: "15 min ago", type: "info" },
-    { name: "Emma Harper", action: "completed training", time: "1 hour ago", type: "success" },
-    { name: "Oliver Reed", action: "updated profile", time: "2 hours ago", type: "info" },
-    { name: "James Sullivan", action: "joined project Alpha", time: "3 hours ago", type: "info" },
-    { name: "Lucas Parker", action: "received recognition", time: "5 hours ago", type: "success" },
-  ];
+  type Activity = { name: string; action: string; at: string; type: "success" | "warning" | "info" };
+  const recentActivity: Activity[] = [
+    ...leaves.map(l => ({
+      name: nameById.get(l.employee_id) ?? "An employee",
+      action: l.status === "pending" ? `requested ${l.leave_type} leave` : `${l.leave_type} leave was ${l.status}`,
+      at: l.status === "pending" ? l.created_at : l.updated_at,
+      type: (l.status === "approved" ? "success" : l.status === "pending" ? "warning" : "info") as Activity["type"],
+    })),
+    ...announcements.map(a => ({ name: a.author, action: `posted “${a.title}”`, at: a.created_at, type: "info" as const })),
+    ...projects.map(p => ({ name: p.name, action: "project was created", at: p.created_at, type: "info" as const })),
+  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
 
-  const upcomingEvents = [
-    { title: "Quarterly Review", date: "Mar 05", type: "Meeting", priority: "high" },
-    { title: "Team Building Event", date: "Mar 08", type: "Event", priority: "medium" },
-    { title: "Payroll Processing", date: "Mar 01", type: "Task", priority: "high" },
-    { title: "Training: Leadership", date: "Mar 10", type: "Training", priority: "low" },
-  ];
+  type Event = { title: string; date: Date; type: string; icon: typeof Cake };
+  const upcomingEvents: Event[] = useMemo(() => {
+    const horizon = today.getTime() + 60 * DAY;
+    const events: Event[] = [];
+    for (const p of projects) {
+      const d = parseDate(p.deadline);
+      if (d && d >= today && p.status !== "Completed") events.push({ title: `${p.name} deadline`, date: d, type: "Project", icon: FolderKanban });
+    }
+    for (const l of leaves) {
+      const d = parseDate(l.start_date);
+      if (d && d >= today && l.status === "approved") events.push({ title: `${nameById.get(l.employee_id) ?? "Employee"} on leave`, date: d, type: "Leave", icon: Calendar });
+    }
+    for (const e of employees) {
+      const dob = parseDate(e.dateOfBirth);
+      if (dob) events.push({ title: `${e.firstName} ${e.lastName}'s birthday`, date: nextYearly(dob, today), type: "Birthday", icon: Cake });
+      const joined = parseDate(e.joinDate);
+      if (joined && joined < today) {
+        const next = nextYearly(joined, today);
+        const years = next.getFullYear() - joined.getFullYear();
+        if (years > 0) events.push({ title: `${e.firstName}'s ${years}-year work anniversary`, date: next, type: "Anniversary", icon: PartyPopper });
+      }
+    }
+    return events.filter(e => e.date.getTime() <= horizon).sort((a, b) => a.date.getTime() - b.date.getTime()).slice(0, 5);
+  }, [projects, leaves, employees, nameById, today]);
 
-  const departmentData = employees.reduce((acc, e) => {
-    acc[e.department] = (acc[e.department] || 0) + 1;
-    return acc;
-  }, {} as Record<string, number>);
-
-  const departments = Object.entries(departmentData).map(([name, count]) => ({
-    name, count, pct: Math.round((count / employees.length) * 100),
-  }));
+  const departments = Object.entries(
+    employees.reduce((acc, e) => { acc[e.department] = (acc[e.department] || 0) + 1; return acc; }, {} as Record<string, number>),
+  ).map(([name, count]) => ({ name, count, pct: Math.round((count / total) * 100) }));
 
   const quickActions = [
     { label: "Add Employee", icon: Users, color: "bg-primary/10 text-primary", nav: "Employees" as NavItem },
@@ -57,9 +164,19 @@ const DashboardPage = ({ onNavigate }: DashboardPageProps) => {
   ];
 
   const alerts = [
-    { text: "3 leave requests pending approval", type: "warning", icon: AlertCircle },
-    { text: "Payroll due in 2 days", type: "info", icon: Clock },
-    { text: "5 employees completed onboarding", type: "success", icon: CheckCircle2 },
+    pendingLeaves.length > 0 && { text: `${pendingLeaves.length} leave request${pendingLeaves.length > 1 ? "s" : ""} waiting for approval`, type: "warning", icon: AlertCircle },
+    dueSoon.length > 0 && { text: `${dueSoon.length} project deadline${dueSoon.length > 1 ? "s" : ""} in the next 2 weeks`, type: "info", icon: Clock },
+    newHires > 0 && { text: `${newHires} new hire${newHires > 1 ? "s" : ""} in the last 30 days`, type: "success", icon: CheckCircle2 },
+    announcements[0] && { text: `Latest: ${announcements[0].title}`, type: "info", icon: Megaphone },
+  ].filter(Boolean) as { text: string; type: string; icon: typeof AlertCircle }[];
+  if (alerts.length === 0) alerts.push({ text: "Nothing needs your attention right now", type: "success", icon: CheckCircle2 });
+
+  const insights = [
+    { label: "Active workforce", value: total ? Math.round((activeCount / total) * 100) : null, color: "bg-chart-green", hint: "employees with active status" },
+    { label: "Average performance", value: total ? avgPerformance : null, color: "bg-primary", hint: "mean performance score" },
+    { label: "Learning progress", value: total ? avgLearning : null, color: "bg-chart-blue", hint: "mean training completion" },
+    { label: "Project task completion", value: taskCompletion, color: "bg-chart-orange", hint: tasksTotal ? `${tasksDone} of ${tasksTotal} tasks done` : "no project tasks yet" },
+    { label: "Leave approval rate", value: approvalRate, color: "bg-chart-lime", hint: decided.length ? `${decided.length} decided requests` : "no decided requests yet" },
   ];
 
   return (
@@ -67,19 +184,18 @@ const DashboardPage = ({ onNavigate }: DashboardPageProps) => {
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }} className="space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-bold text-foreground tracking-tight">Good Morning, Admin</h1>
+            <h1 className="text-2xl font-bold text-foreground tracking-tight">{greeting()}, {firstName}</h1>
             <p className="text-muted-foreground text-sm mt-0.5">Here's what's happening with your team today.</p>
           </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <div className="w-2 h-2 rounded-full bg-chart-green animate-pulse" />
-            All systems operational
+          <div className="text-xs text-muted-foreground">
+            {new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}
           </div>
         </div>
 
         {/* Alerts */}
         <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-none">
           {alerts.map(({ text, type, icon: Icon }, i) => (
-            <motion.div key={i} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.1 }}
+            <motion.div key={text} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.1 }}
               className={`apple-glass-subtle flex items-center gap-2.5 px-4 py-2.5 rounded-xl min-w-fit ${
                 type === "warning" ? "text-chart-orange" : type === "success" ? "text-chart-green" : "text-chart-blue"
               }`}>
@@ -89,7 +205,7 @@ const DashboardPage = ({ onNavigate }: DashboardPageProps) => {
           ))}
         </div>
 
-        {/* Quick Actions - now navigable */}
+        {/* Quick Actions */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
           {quickActions.map(({ label, icon: Icon, color, nav }, i) => (
             <motion.button key={label} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }}
@@ -104,13 +220,11 @@ const DashboardPage = ({ onNavigate }: DashboardPageProps) => {
 
         {/* Stats */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-          {stats.map(({ label, value, change, trend, icon: Icon, color }, i) => (
+          {stats.map(({ label, value, note, icon: Icon, color }, i) => (
             <motion.div key={label} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.06 }} className="apple-glass-hover p-4">
               <div className="flex items-center justify-between mb-3">
                 <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${color}`} style={{ background: 'hsl(228 12% 20% / 0.4)' }}><Icon size={16} /></div>
-                <div className={`flex items-center gap-0.5 text-[10px] font-semibold ${trend === "up" ? "text-chart-green" : "text-chart-orange"}`}>
-                  {trend === "up" ? <ArrowUpRight size={10} /> : <ArrowDownRight size={10} />}{change}
-                </div>
+                {note && <span className="text-[10px] font-medium text-muted-foreground">{note}</span>}
               </div>
               <span className="text-xl font-bold text-foreground">{value}</span>
               <p className="text-muted-foreground text-[10px] mt-0.5">{label}</p>
@@ -124,41 +238,51 @@ const DashboardPage = ({ onNavigate }: DashboardPageProps) => {
               <span className="section-title">Recent Activity</span>
               <span className="text-muted-foreground text-[10px]">{recentActivity.length} events</span>
             </div>
-            <div className="space-y-2.5">
-              {recentActivity.map(({ name, action, time, type }, i) => (
-                <motion.div key={i} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.04 }} className="flex items-center gap-3 p-2 rounded-xl hover:bg-secondary/20 transition-colors group">
-                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold ${
-                    type === "success" ? "bg-chart-green/10 text-chart-green" : type === "warning" ? "bg-chart-orange/10 text-chart-orange" : "bg-secondary/40 text-muted-foreground"
-                  }`}>{name.split(" ").map(n => n[0]).join("")}</div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-foreground"><span className="font-semibold">{name}</span> <span className="text-muted-foreground">{action}</span></p>
-                  </div>
-                  <span className="text-muted-foreground text-[10px] whitespace-nowrap">{time}</span>
-                </motion.div>
-              ))}
-            </div>
+            {recentActivity.length === 0 ? (
+              <p className="text-sm text-muted-foreground py-6 text-center">
+                {isGuest ? "Sign in to see your team's activity." : "No activity yet. Leave requests, announcements and projects will show up here — or ask the AI assistant to create one."}
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {recentActivity.map(({ name, action, at, type }, i) => (
+                  <motion.div key={`${at}-${i}`} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.04 }} className="flex items-center gap-3 p-2 rounded-xl hover:bg-secondary/20 transition-colors group">
+                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs font-bold ${
+                      type === "success" ? "bg-chart-green/10 text-chart-green" : type === "warning" ? "bg-chart-orange/10 text-chart-orange" : "bg-secondary/40 text-muted-foreground"
+                    }`}>{name.split(" ").map(n => n[0]).join("").slice(0, 2).toUpperCase()}</div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm text-foreground truncate"><span className="font-semibold">{name}</span> <span className="text-muted-foreground">{action}</span></p>
+                    </div>
+                    <span className="text-muted-foreground text-[10px] whitespace-nowrap">{relativeTime(at)}</span>
+                  </motion.div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="apple-glass p-5">
-            <span className="section-title">Upcoming Events</span>
-            <div className="space-y-2.5 mt-4">
-              {upcomingEvents.map(({ title, date, type, priority }, i) => (
-                <motion.div key={i} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.08 }} className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-secondary/20 transition-colors cursor-pointer group">
-                  <div className="w-10 h-10 rounded-xl bg-secondary/30 flex flex-col items-center justify-center">
-                    <span className="text-[9px] text-muted-foreground font-medium">{date.split(" ")[0]}</span>
-                    <span className="text-sm font-bold text-foreground leading-none">{date.split(" ")[1]}</span>
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm text-foreground font-medium truncate">{title}</p>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="text-[10px] text-muted-foreground">{type}</span>
-                      <span className={`w-1.5 h-1.5 rounded-full ${priority === "high" ? "bg-chart-red" : priority === "medium" ? "bg-chart-orange" : "bg-chart-green"}`} />
+            <span className="section-title">Coming Up</span>
+            {upcomingEvents.length === 0 ? (
+              <p className="text-sm text-muted-foreground py-6 text-center">Nothing in the next 60 days.</p>
+            ) : (
+              <div className="space-y-2.5 mt-4">
+                {upcomingEvents.map(({ title, date, type, icon: Icon }, i) => (
+                  <motion.div key={`${title}-${i}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.08 }} className="flex items-center gap-3 p-2.5 rounded-xl hover:bg-secondary/20 transition-colors group">
+                    <div className="w-10 h-10 rounded-xl bg-secondary/30 flex flex-col items-center justify-center">
+                      <span className="text-[9px] text-muted-foreground font-medium">{date.toLocaleDateString(undefined, { month: "short" })}</span>
+                      <span className="text-sm font-bold text-foreground leading-none">{date.getDate()}</span>
                     </div>
-                  </div>
-                  <ChevronRight size={14} className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
-                </motion.div>
-              ))}
-            </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm text-foreground font-medium truncate">{title}</p>
+                      <div className="flex items-center gap-1.5 mt-0.5 text-muted-foreground">
+                        <Icon size={10} />
+                        <span className="text-[10px]">{type}{date.getTime() === today.getTime() ? " · today" : ""}</span>
+                      </div>
+                    </div>
+                    <ChevronRight size={14} className="text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </motion.div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -166,7 +290,7 @@ const DashboardPage = ({ onNavigate }: DashboardPageProps) => {
         <div className="apple-glass p-5">
           <div className="flex items-center justify-between mb-4">
             <span className="section-title">Department Breakdown</span>
-            <span className="text-muted-foreground text-xs">{employees.length} total employees</span>
+            <span className="text-muted-foreground text-xs">{total} total employees</span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
             {departments.map(({ name, count, pct }, i) => (
@@ -206,20 +330,14 @@ const DashboardPage = ({ onNavigate }: DashboardPageProps) => {
           <div className="apple-glass p-5">
             <span className="section-title flex items-center gap-1.5 mb-4"><Zap size={12} /> Workforce Insights</span>
             <div className="space-y-4">
-              {[
-                { label: "Employee Retention", value: "94%", bar: 94, color: "bg-chart-green" },
-                { label: "Average Engagement", value: "87%", bar: 87, color: "bg-primary" },
-                { label: "Training Completion", value: "72%", bar: 72, color: "bg-chart-blue" },
-                { label: "Goal Achievement", value: "68%", bar: 68, color: "bg-chart-orange" },
-                { label: "Satisfaction Score", value: "91%", bar: 91, color: "bg-chart-lime" },
-              ].map(({ label, value, bar, color }, i) => (
+              {insights.map(({ label, value, color, hint }, i) => (
                 <motion.div key={label} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.08 }}>
                   <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-sm text-foreground">{label}</span>
-                    <span className="text-sm font-bold text-foreground">{value}</span>
+                    <span className="text-sm text-foreground">{label} <span className="text-[10px] text-muted-foreground">· {hint}</span></span>
+                    <span className="text-sm font-bold text-foreground">{value === null ? "—" : `${value}%`}</span>
                   </div>
                   <div className="metric-bar h-2">
-                    <motion.div className={`metric-bar-fill ${color}`} initial={{ width: 0 }} animate={{ width: `${bar}%` }} transition={{ duration: 0.8, delay: i * 0.1 }} />
+                    <motion.div className={`metric-bar-fill ${color}`} initial={{ width: 0 }} animate={{ width: `${value ?? 0}%` }} transition={{ duration: 0.8, delay: i * 0.1 }} />
                   </div>
                 </motion.div>
               ))}
