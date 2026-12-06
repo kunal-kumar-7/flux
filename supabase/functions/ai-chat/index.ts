@@ -28,7 +28,7 @@ type ProviderKind = "gemini" | "anthropic" | "openai";
 interface Provider { kind: ProviderKind; name: string; key: string; baseUrl: string; model?: string }
 
 const MAX_TOOL_ROUNDS = 6;
-let REQUEST_TIMEOUT_MS = 60_000; // per model call, so a stuck provider can't hang the chat
+let REQUEST_TIMEOUT_MS = 45_000; // per model call, so a stuck provider can't hang the chat
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -109,7 +109,8 @@ async function candidateModels(p: Provider): Promise<string[]> {
         .filter((id) => id.startsWith("gemini-") && !/(image|tts|audio|live|embed|vision|robotics|computer|exp|thinking|native|learnlm|8b)/.test(id));
       const rank = (id: string) => {
         const lite = id.includes("lite"), pro = id.includes("pro"), preview = /preview|latest/.test(id);
-        const tier = id.includes("flash") && !lite ? 0 : lite ? 1 : pro ? 2 : 3;
+        // Flash-Lite first: fast, generous free-tier limits, reliable tool use. Bigger models are fallbacks.
+        const tier = lite ? 0 : id.includes("flash") ? 1 : pro ? 2 : 3;
         return tier * 1000 + (preview ? 100 : 0) - versionOf(id) * 10;
       };
       discovered = ids.sort((a, b) => rank(a) - rank(b));
