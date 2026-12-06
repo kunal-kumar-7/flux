@@ -28,6 +28,7 @@ type ProviderKind = "gemini" | "anthropic" | "openai";
 interface Provider { kind: ProviderKind; name: string; key: string; baseUrl: string; model?: string }
 
 const MAX_TOOL_ROUNDS = 6;
+const REQUEST_TIMEOUT_MS = 60_000; // per model call, so a stuck provider can't hang the chat
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -99,7 +100,7 @@ async function candidateModels(p: Provider): Promise<string[]> {
   let discovered: string[] = [];
   try {
     if (p.kind === "gemini") {
-      const r = await fetch(`${p.baseUrl}/models?pageSize=1000`, { headers: { "x-goog-api-key": p.key } });
+      const r = await fetch(`${p.baseUrl}/models?pageSize=1000`, { headers: { "x-goog-api-key": p.key }, signal: AbortSignal.timeout(15_000) });
       if (!r.ok) throw new ProviderError(r.status, await r.text());
       const { models = [] } = await r.json() as { models?: { name: string; supportedGenerationMethods?: string[] }[] };
       const ids = models
@@ -114,7 +115,7 @@ async function candidateModels(p: Provider): Promise<string[]> {
       discovered = ids.sort((a, b) => rank(a) - rank(b));
       discovered.splice(Math.min(discovered.length, 2), 0, "gemini-flash-latest");
     } else {
-      const r = await fetch(`${p.baseUrl}/models`, { headers: { Authorization: `Bearer ${p.key}` } });
+      const r = await fetch(`${p.baseUrl}/models`, { headers: { Authorization: `Bearer ${p.key}` }, signal: AbortSignal.timeout(15_000) });
       if (!r.ok) throw new ProviderError(r.status, await r.text());
       const { data = [] } = await r.json() as { data?: { id: string }[] };
       const ids = data.map((m) => m.id);
@@ -177,6 +178,7 @@ function geminiSession(p: Provider, system: string, history: ChatTurn[], tools: 
     async turn(model, emit) {
       const r = await fetch(`${p.baseUrl}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
         method: "POST",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: { "Content-Type": "application/json", "x-goog-api-key": p.key },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
@@ -224,6 +226,7 @@ function anthropicSession(p: Provider, system: string, history: ChatTurn[], tool
     async turn(model, emit) {
       const r = await fetch(`${p.baseUrl}/messages`, {
         method: "POST",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: { "Content-Type": "application/json", "x-api-key": p.key, "anthropic-version": "2023-06-01" },
         body: JSON.stringify({ model, max_tokens: 8000, system, tools: toolDefs, messages, stream: true }),
       });
@@ -262,6 +265,7 @@ function openaiSession(p: Provider, system: string, history: ChatTurn[], tools: 
     async turn(model, emit) {
       const r = await fetch(`${p.baseUrl}/chat/completions`, {
         method: "POST",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${p.key}` },
         body: JSON.stringify({ model, messages, tools: toolDefs, tool_choice: "auto" }),
       });
@@ -300,7 +304,8 @@ export async function healthCheck(deep: boolean) {
     const models = await candidateModels(p);
     const result: Record<string, unknown> = { configured: true, provider: p.name, model: models[0], fallbacks: models.slice(1) };
     if (deep) {
-      for (const model of models) {
+      for (const model of models.slice(0, 2)) {
+        const started = Date.now();
         try {
           let text = "";
           const s = { gemini: geminiSession, anthropic: anthropicSession, openai: openaiSession }[p.kind](p, "Reply with the single word: ok", [{ role: "user", content: "ping" }], []);
@@ -315,8 +320,8 @@ export async function healthCheck(deep: boolean) {
             answer = "";
             await t2.turn(model, (t) => { answer += t; });
           }
-          return { ...result, model, reply: text.trim().slice(0, 40), toolCall: calls[0] ? { name: calls[0].name, args: calls[0].args } : null, toolAnswer: answer.trim().slice(0, 40), ok: calls.length > 0 && answer.includes("42") };
-        } catch (e) { result[`error_${model}`] = e instanceof ProviderError ? `${e.status}: ${e.message.slice(0, 160)}` : String(e); }
+          return { ...result, model, ms: Date.now() - started, reply: text.trim().slice(0, 40), toolCall: calls[0] ? { name: calls[0].name, args: calls[0].args } : null, toolAnswer: answer.trim().slice(0, 40), ok: calls.length > 0 && answer.includes("42") };
+        } catch (e) { result[`error_${model}`] = `${Date.now() - started}ms ` + (e instanceof ProviderError ? `${e.status}: ${e.message.slice(0, 160)}` : String(e)); }
       }
       return { ...result, ok: false };
     }
@@ -365,7 +370,8 @@ export function runAgentStream(opts: {
                 emitted = true; wroteText = true; emit(t);
               });
             } catch (e) {
-              const retryable = e instanceof ProviderError && [404, 429, 500, 503, 529].includes(e.status) || (e instanceof ProviderError && e.status === 400 && /model|not found|not supported/i.test(e.message));
+              const timedOut = e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError");
+              const retryable = timedOut || e instanceof ProviderError && [404, 429, 500, 503, 529].includes(e.status) || (e instanceof ProviderError && e.status === 400 && /model|not found|not supported/i.test(e.message));
               console.warn(`model ${models[modelIndex]} failed`, e);
               if (!retryable || emitted || modelIndex >= models.length - 1) throw e;
               modelIndex++;
