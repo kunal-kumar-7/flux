@@ -168,6 +168,8 @@ async function* sseEvents(r: Response): AsyncGenerator<string> {
   if (buf.startsWith("data:")) yield buf.slice(5).trim();
 }
 
+let geminiStreamOverride: boolean | null = null; // set by the health check to compare modes
+
 function geminiSession(p: Provider, system: string, history: ChatTurn[], tools: AiTool[]): Session {
   type Part = Record<string, unknown>;
   const contents: { role: string; parts: Part[] }[] = history.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] }));
@@ -176,30 +178,38 @@ function geminiSession(p: Provider, system: string, history: ChatTurn[], tools: 
     Object.keys((parameters.properties as object) ?? {}).length ? { name, description, parameters } : { name, description });
   return {
     async turn(model, emit) {
-      const r = await fetch(`${p.baseUrl}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, {
+      const stream = geminiStreamOverride ?? env("AI_STREAM") !== "0";
+      const url = `${p.baseUrl}/models/${encodeURIComponent(model)}:${stream ? "streamGenerateContent?alt=sse" : "generateContent"}`;
+      const r = await fetch(url, {
         method: "POST",
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: { "Content-Type": "application/json", "x-goog-api-key": p.key },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: system }] },
           contents,
-          tools: [{ functionDeclarations: declarations }],
-          toolConfig: { functionCallingConfig: { mode: "AUTO" } },
+          ...(declarations.length ? { tools: [{ functionDeclarations: declarations }], toolConfig: { functionCallingConfig: { mode: "AUTO" } } } : {}),
         }),
       });
       if (!r.ok) await failFrom(r);
       const parts: Part[] = [];
       let blocked = "";
-      for await (const data of sseEvents(r)) {
-        if (!data) continue;
-        let chunk: any;
-        try { chunk = JSON.parse(data); } catch { continue; }
+      const take = (chunk: any) => {
         if (chunk.error) throw new ProviderError(chunk.error.code ?? 500, chunk.error.message ?? "Gemini error");
         if (chunk.promptFeedback?.blockReason) blocked = chunk.promptFeedback.blockReason;
         for (const part of chunk.candidates?.[0]?.content?.parts ?? []) {
           parts.push(part);
           if (typeof part.text === "string" && !part.thought) emit(part.text);
         }
+      };
+      if (stream) {
+        for await (const data of sseEvents(r)) {
+          if (!data) continue;
+          let chunk: any;
+          try { chunk = JSON.parse(data); } catch { continue; }
+          take(chunk);
+        }
+      } else {
+        take(await r.json());
       }
       if (!parts.length && blocked) emit(`I can't help with that request (${blocked.toLowerCase()}).`);
       if (parts.length) contents.push({ role: "model", parts });
@@ -297,11 +307,19 @@ function friendlyError(e: unknown, appName: string): string {
 }
 
 /** Health check used by GET: confirms the key works and which model would be used. */
-export async function healthCheck(deep: boolean) {
+export async function healthCheck(params: URLSearchParams) {
+  if (params.get("stream") === "0") geminiStreamOverride = false;
+  if (params.get("stream") === "1") geminiStreamOverride = true;
+  try { return await runHealthCheck(params); } finally { geminiStreamOverride = null; }
+}
+
+async function runHealthCheck(params: URLSearchParams) {
+  const deep = params.has("deep");
   const p = detectProvider();
   if (!p) return { configured: false, error: "No AI key set. Add GEMINI_API_KEY (or another provider's key) to the function secrets." };
   try {
-    const models = await candidateModels(p);
+    const pinned = params.get("deep");
+    const models = pinned ? [pinned] : await candidateModels(p);
     const result: Record<string, unknown> = { configured: true, provider: p.name, model: models[0], fallbacks: models.slice(1) };
     if (deep) {
       for (const model of models.slice(0, 2)) {
@@ -665,7 +683,7 @@ async function runTool(db: SupabaseClient, name: string, input: Record<string, u
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
-  if (req.method === "GET") return json(await healthCheck(new URL(req.url).searchParams.has("deep")));
+  if (req.method === "GET") return json(await healthCheck(new URL(req.url).searchParams));
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
 
   // Who is calling? Build a client that acts as them.
