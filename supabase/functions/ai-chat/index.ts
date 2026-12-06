@@ -305,7 +305,17 @@ export async function healthCheck(deep: boolean) {
           let text = "";
           const s = { gemini: geminiSession, anthropic: anthropicSession, openai: openaiSession }[p.kind](p, "Reply with the single word: ok", [{ role: "user", content: "ping" }], []);
           await s.turn(model, (t) => { text += t; });
-          return { ...result, model, reply: text.trim().slice(0, 40), ok: true };
+          // Tool-use self-test: the model must call a tool and use its result. Touches no data.
+          const probe: AiTool = { name: "add_numbers", description: "Adds two numbers and returns the sum.", parameters: { type: "object", properties: { a: { type: "number" }, b: { type: "number" } }, required: ["a", "b"] } };
+          const t2 = { gemini: geminiSession, anthropic: anthropicSession, openai: openaiSession }[p.kind](p, "You must use the add_numbers tool for any arithmetic, then reply with just the number.", [{ role: "user", content: "What is 17 + 25?" }], [probe]);
+          let answer = "";
+          const calls = await t2.turn(model, (t) => { answer += t; });
+          if (calls.length) {
+            t2.addResults(calls.map((call) => ({ call, result: { ok: true, data: { sum: Number(call.args.a) + Number(call.args.b) } } })));
+            answer = "";
+            await t2.turn(model, (t) => { answer += t; });
+          }
+          return { ...result, model, reply: text.trim().slice(0, 40), toolCall: calls[0] ? { name: calls[0].name, args: calls[0].args } : null, toolAnswer: answer.trim().slice(0, 40), ok: calls.length > 0 && answer.includes("42") };
         } catch (e) { result[`error_${model}`] = e instanceof ProviderError ? `${e.status}: ${e.message.slice(0, 160)}` : String(e); }
       }
       return { ...result, ok: false };
